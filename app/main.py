@@ -18,7 +18,11 @@ from app.domain.exception.candidate.candidate_not_found import CandidateNotFound
 from app.domain.exception.resume.resume_exception_extension_handler import ResumeInvalidExtensionException
 from app.domain.exception.vacancy.vancacy_not_found import VacancyNotFound
 
-app = FastAPI()
+app = FastAPI(
+    title="Analyze Resume API",
+    description="API para análise de currículos e candidaturas a vagas.",
+    version="1.0.0",
+)
 
 
 @app.get("/healthy", status_code=status.HTTP_200_OK)

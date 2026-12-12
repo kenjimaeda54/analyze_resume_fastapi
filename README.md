@@ -595,6 +595,8 @@ curl http://localhost:8000/healthy
 
 Documentação interativa (Swagger): `http://localhost:8000/docs`
 
+![Swagger UI — rota /docs](docs/swagger.png)
+
 ---
 
 ## Rodando no PyCharm (completo)
