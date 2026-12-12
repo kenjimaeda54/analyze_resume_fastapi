@@ -1,7 +1,43 @@
 # analyzes-resume
 
-API de análise e gestão de candidaturas a vagas. O candidato envia seu currículo (PDF/DOC/DOCX) para uma vaga, o arquivo é armazenado no Cloudflare R2 e uma notificação assíncrona é enviada ao n8n via fila Redis (RQ)
-O agente no N8N utiliza as ferramentas para enviar candidatura para os recrutadores, apenas candidatos acima de 0.7 são enviados aos recrutadores (existem outras ferramentas que o agente utiliza para fins de auditoria).
+> API de recebimento, triagem e encaminhamento de candidaturas. O candidato envia o currículo; a API valida, armazena e dispara uma análise por IA no n8n — que devolve um score e decide automaticamente quem segue para o recrutador.
+
+[![FastAPI](https://img.shields.io/badge/FastAPI-Python%203.13-009485?logo=fastapi)](https://fastapi.tiangolo.com)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-SQLAlchemy%202.0-336791?logo=postgresql)](https://www.postgresql.org)
+[![Redis](https://img.shields.io/badge/Redis-RQ-DC382D?logo=redis)](https://redis.io)
+[![Cloudflare R2](https://img.shields.io/badge/Cloudflare-R2-F68220?logo=cloudflare)](https://developers.cloudflare.com/r2/)
+
+## O que o app faz
+
+É uma API de RH que automatiza o funil de candidaturas ponta a ponta:
+
+1. **Recebe a candidatura** — `POST /candidate/{vacancy_id}/apply` aceita CPF, nome, e-mail e o currículo (PDF/DOC/DOCX) via `multipart/form-data`.
+2. **Valida o ingresso** — confere o CPF, os magic bytes do arquivo (não confia só na extensão) e se a vaga existe, evitando candidaturas duplicadas ou conflito de CPF/e-mail.
+3. **Guarda o currículo** — faz upload no Cloudflare R2 e gera uma URL pré-assinada de download (expira em 30 min) para o agente de IA.
+4. **Notifica de forma assíncrona** — enfileira uma task no Redis/RQ que chama o webhook do n8n com um JWT de curta duração; se falhar, o RQ faz retry (10s, 30s, 60s).
+5. **Recebe o veredito da IA** — o agente do n8n lê o currículo, compara com as `list_word_keys` da vaga e devolve um score via `PATCH /application/{id}/score`. A API aplica a regra: `score >= 0.7` → **APPROVED**, senão **REJECTED**.
+6. **Disponibiliza ao recrutador** — só as candidaturas aprovadas são encaminhadas; as demais ficam registradas para auditoria.
+
+Se qualquer etapa falhar **depois** do upload, o arquivo é removido do storage (rollback), evitando órfãos no bucket.
+
+## Por que o projeto existe
+
+Contratar em volume é repetitivo e lento: alguém precisa abrir cada currículo, comparar com os requisitos da vaga e só então repassar os bons ao recrutador. Este projeto elimina esse trabalho manual com uma **esteira assíncrona e auditável**:
+
+- **Triagem consistente** — a mesma régua (`score >= 0.7`) para todo candidato, sem fadiga nem viés de quem lê primeiro.
+- **Não bloqueia quem aplica** — a análise roda no worker via fila; a API responde `201` na hora, mesmo que o n8n demore ou esteja fora.
+- **Rastreabilidade** — candidato, vaga, currículo, score e status ficam persistidos no PostgreSQL, com histórico para auditoria.
+- **Desacoplamento** — a regra de negócio não conhece n8n, R2 nem Redis, então trocar a IA ou o storage não exige reescrever a API.
+
+## Destaques técnicos
+
+- **Arquitetura hexagonal (Ports & Adapters)** — `domain` e `application` não importam infraestrutura; cada integração é uma `port` (ABC) com uma implementação em `infrastructure/`. Trocar R2 por S3/MinIO é só mudar a factory de DI.
+- **Injeção de dependência com `Annotated` + `Depends`** — controllers montam os gateways com a `Session` do banco e os injetam no use case; o use case só conhece interfaces.
+- **Autenticação mútua com o n8n** — saída com **JWT HS256** (`exp` de 60s, via PyJWT) e entrada com token fixo comparado por `secrets.compare_digest` (imune a timing attack).
+- **Fila com retry e scheduler** — Redis + RQ (`SimpleWorker --with-scheduler`) desacoplam a API do webhook e recuperam de falhas transitórias.
+- **Validação em duas camadas** — Pydantic para os DTOs e magia de bytes para o arquivo, com exceções de domínio mapeadas para respostas HTTP por exception handlers globais.
+- **Migrations com Alembic** — `env.py` lê o `.env` em runtime e aponta o `target_metadata` para o `Base` do projeto; o README documenta casos de renomeação e colunas `NOT NULL` em tabelas com dados.
+- **Ambiente reproduzível** — Python 3.13 gerenciado pelo `uv` (`uv.lock`) e run configurations do PyCharm versionadas em `run/` (`Full Project` sobe Redis + API + Worker juntos).
 
 ## Stack
 
