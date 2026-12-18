@@ -1,7 +1,7 @@
 [project]
-name = "analyzes-resume"
+name = "analyze-resume"
 version = "0.1.0"
-description = "Add your description here"
+description = "AI-powered resume analysis API (FastAPI, hexagonal architecture)"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
